@@ -1,0 +1,5 @@
+{
+  "enabledPlugins": {
+    "harness@llm-harness": true
+  }
+}

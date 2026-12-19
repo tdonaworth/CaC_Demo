@@ -1,0 +1,4 @@
+{
+  "check": "uv run pytest -q && uv run python compliance-20x/tools/validate_dataset.py && uv run python compliance-20x/tools/evidence.py drift && opa test policy/",
+  "checkTimeoutSeconds": 300
+}
