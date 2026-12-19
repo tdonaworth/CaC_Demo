@@ -1,6 +1,6 @@
 # KSI evidence in CI
 
-Status: Approved
+Status: Done
 
 ## Why
 KSI evidence in `compliance-20x/ksi-tracker.yaml` is written by hand, including
@@ -76,27 +76,27 @@ should produce per-KSI evidence and fail when the tracker and the code disagree.
   IDs.
 
 ## Acceptance criteria
-- [ ] `uv run python compliance-20x/tools/evidence.py drift` exits 0 on the
+- [x] `uv run python compliance-20x/tools/evidence.py drift` exits 0 on the
       current repo.
-- [ ] In tests, `drift` exits 1 and names the KSI for each of the five drift
+- [x] In tests, `drift` exits 1 and names the KSI for each of the five drift
       cases above.
-- [ ] `report` with `--result opa-test=failure` marks KSI-SVC-SIN as
+- [x] `report` with `--result opa-test=failure` marks KSI-SVC-SIN as
       `contradicted`. With all checks `success`, it marks it `supported` (test).
-- [ ] `report` rejects an unknown `--result` ID with exit 1 (test).
+- [x] `report` rejects an unknown `--result` ID with exit 1 (test).
 - [ ] A CI run on the pushed branch shows the drift step, a `ksi-evidence`
       artifact, and a KSI table in the job summary. Check this in the Actions UI.
 - [ ] Deliberately breaking an opa test on a branch still uploads the artifact,
       and the summary shows `contradicted`. Check this in the Actions UI, then
       revert.
-- [ ] `ksi-tracker.yaml` is unchanged apart from the added `checks:` lists and
+- [x] `ksi-tracker.yaml` is unchanged apart from the added `checks:` lists and
       the header comment (`git diff`).
-- [ ] `uv run pytest -q && opa test policy/` passes.
+- [x] `uv run pytest -q && opa test policy/` passes.
 
 ## Slices
-- [ ] 1. **Drift gate.** `evidence.py drift` covers the policy and tag cases
+- [x] 1. **Drift gate.** `evidence.py drift` covers the policy and tag cases
       (the first three bullets), with tests and a CI step. The current repo
       passes, and CI runs it.
-- [ ] 2. **Evidence report.** Add `checks:` to the tracker, extend drift with the
+- [x] 2. **Evidence report.** Add `checks:` to the tracker, extend drift with the
       unknown-ID and implemented-without-checks cases, add `evidence.py report`
       with tests, wire `if: always()` reporting, the artifact and the job summary
       into CI, and update the docs.

@@ -21,25 +21,31 @@ jobs:
         run: uv sync
 
       # Step ids below match the check IDs in compliance-20x/tools/evidence.py
-      # (KNOWN_CHECKS) and the `checks:` lists in ksi-tracker.yaml.
+      # (KNOWN_CHECKS) and the `checks:` lists in ksi-tracker.yaml. Each check
+      # runs even if an earlier one failed (`!cancelled()`), so one failure
+      # doesn't show up as `skipped` for unrelated KSIs in the evidence report.
       - name: Run app tests
         id: pytest
         run: uv run pytest
 
       - name: Validate FedRAMP 20x dataset against its schema
+        if: ${{ !cancelled() }}
         id: dataset-validate
         run: uv run python compliance-20x/tools/validate_dataset.py
 
       - name: Check KSI tracker matches the 20x policies
+        if: ${{ !cancelled() }}
         run: uv run python compliance-20x/tools/evidence.py drift
 
       - name: Install OPA
+        if: ${{ !cancelled() }}
         run: |
           curl -L -o opa "https://openpolicyagent.org/downloads/v${OPA_VERSION}/opa_linux_amd64_static"
           chmod +x opa
           sudo mv opa /usr/local/bin/opa
 
       - name: Run policy tests
+        if: ${{ !cancelled() }}
         id: opa-test
         run: opa test policy/ -v
 
@@ -61,3 +67,4 @@ jobs:
         with:
           name: ksi-evidence
           path: ksi-evidence.json
+          if-no-files-found: error

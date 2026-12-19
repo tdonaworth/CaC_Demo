@@ -256,3 +256,17 @@ def test_report_run_fields_inside_actions(tmp_path):
     })
     assert data["commit_sha"] == "abc123"
     assert data["run_url"] == "https://github.com/o/r/actions/runs/42"
+
+
+def test_drift_tagged_ksi_missing_from_tracker(repo):
+    write_tracker(
+        repo,
+        """
+KSI-IAM-APM:
+  status: not_started
+  policy: null
+""",
+    )
+    result = run(repo, "drift")
+    assert result.returncode == 1
+    assert "KSI-SVC-SIN: tagged in policy/fedramp_20x/example.rego but missing from the tracker" in result.stdout
