@@ -1,7 +1,7 @@
 package fedramp_20x.app_config
 
 test_denies_missing_tls_in_production if {
-	deny["TLS must be enabled outside development environments (KSI-SVC-SIN)"] with input as {
+	deny["TLS MUST BE enabled outside development environments (KSI-SVC-SIN)"] with input as {
 		"environment": "production",
 		"tls_enabled": false,
 		"mfa_enabled": true,
