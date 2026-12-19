@@ -20,11 +20,18 @@ jobs:
       - name: Install Python dependencies
         run: uv sync
 
+      # Step ids below match the check IDs in compliance-20x/tools/evidence.py
+      # (KNOWN_CHECKS) and the `checks:` lists in ksi-tracker.yaml.
       - name: Run app tests
+        id: pytest
         run: uv run pytest
 
       - name: Validate FedRAMP 20x dataset against its schema
+        id: dataset-validate
         run: uv run python compliance-20x/tools/validate_dataset.py
+
+      - name: Check KSI tracker matches the 20x policies
+        run: uv run python compliance-20x/tools/evidence.py drift
 
       - name: Install OPA
         run: |
@@ -33,4 +40,24 @@ jobs:
           sudo mv opa /usr/local/bin/opa
 
       - name: Run policy tests
+        id: opa-test
         run: opa test policy/ -v
+
+      # Runs whether or not the checks above passed, so a failing run still
+      # leaves per-KSI evidence. It never edits ksi-tracker.yaml.
+      - name: Write KSI evidence report
+        if: always()
+        run: >-
+          uv run python compliance-20x/tools/evidence.py report
+          --result pytest=${{ steps.pytest.outcome }}
+          --result dataset-validate=${{ steps.dataset-validate.outcome }}
+          --result opa-test=${{ steps.opa-test.outcome }}
+          --out ksi-evidence.json
+          --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload KSI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksi-evidence
+          path: ksi-evidence.json

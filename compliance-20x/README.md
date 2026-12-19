@@ -71,8 +71,33 @@ indicators vs. the 177 controls in the Moderate baseline imported under
   uv run python compliance-20x/tools/ksi.py show KSI-IAM-APM
   uv run python compliance-20x/tools/ksi.py tracker-status
   ```
+- `tools/evidence.py` — keeps the tracker honest and turns each CI run into
+  per-KSI evidence (FedRAMP 20x wants persistent, machine-generated
+  validation rather than hand-pasted run URLs):
+  ```sh
+  # Exit 1 and list every problem if the tracker and the 20x Rego policies
+  # disagree (missing/untagged policy files, a tagged KSI whose tracker entry
+  # doesn't name the file, unknown `checks:` IDs, `implemented` with no checks)
+  uv run python compliance-20x/tools/evidence.py drift
+
+  # Per-KSI report from check outcomes (success/failure/skipped). A mapped
+  # check with no --result counts as skipped.
+  uv run python compliance-20x/tools/evidence.py report \
+    --result pytest=success --result dataset-validate=success \
+    --result opa-test=success --out ksi-evidence.json
+  ```
+  CI runs `drift` on every push/PR, and runs `report` even when earlier steps
+  fail: the job summary shows a KSI table and the run uploads a
+  `ksi-evidence` artifact (`ksi-evidence.json`: commit SHA, run URL, UTC
+  timestamp, dataset version, and per KSI its status, check outcomes and a
+  verdict). Verdicts: `supported` (all mapped checks succeeded),
+  `contradicted` (in_progress/implemented but a check failed or was skipped),
+  `failing` (not_started and a check failed or was skipped), `unchecked` (no
+  checks mapped). CI never edits the tracker; status stays a human decision.
+  Outside Actions the run URL and SHA are `null`. Artifacts expire with
+  GitHub's default retention; longer-term archiving is not set up yet.
 - `ksi-tracker.yaml` — one entry per KSI indicator (status, linked policy,
-  evidence notes). This is the 20x-equivalent of an SSP: a living record of
+  the CI `checks:` whose outcome is evidence for it, evidence notes). This is the 20x-equivalent of an SSP: a living record of
   what's implemented and how it's evidenced, kept close to the code instead
   of a static document. Currently 2/46 indicators are `implemented`
   (proven by a real green CI run and a real Dependabot PR after the repo

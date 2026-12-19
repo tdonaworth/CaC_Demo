@@ -51,7 +51,8 @@ are cross-referenceable between enforcement and audit evidence:
      documents (SSP, Component Definitions, Assessment Results) against the
      NIST Rev 5 Moderate baseline. See `compliance/README.md`.
    - `compliance-20x/` — vendored FedRAMP 20x Consolidated Rules dataset,
-     browser CLIs (`ksi.py`, `frr.py`), and per-indicator/per-rule status
+     browser CLIs (`ksi.py`, `frr.py`), a tracker drift gate + per-KSI CI
+     evidence report (`evidence.py`), and per-indicator/per-rule status
      records (`ksi-tracker.yaml`, `frr-tracker.yaml` — the 20x-equivalent of
      an SSP, since 20x moves away from static point-in-time documents). See
      `compliance-20x/README.md`.
@@ -59,7 +60,10 @@ are cross-referenceable between enforcement and audit evidence:
 When adding a mapping, add it on both sides of a track: a Rego rule
 enforcing it, and a corresponding entry in that track's audit side (a
 Trestle component-definition entry for Rev5, a `ksi-tracker.yaml` status
-update for 20x).
+update for 20x). On the 20x side, `evidence.py drift` (run in CI) fails if
+the tracker's `policy:` and the Rego `ksi:` METADATA tags disagree, so both
+must change together. If the KSI is backed by a CI check, add it to the
+entry's `checks:` list too.
 
 ## Repo layout
 
@@ -70,6 +74,7 @@ app/                    Placeholder Flask web app
   static/               CSS
 tests/
   test_app.py           Basic Flask tests, incl. audit-log test
+  test_evidence.py      Tests for compliance-20x/tools/evidence.py
 policy/                 OPA/Rego enforcement policies (see policy/README.md)
   fedramp_rev5/         Rev5/NIST 800-53 control-tagged rules (legacy)
   fedramp_20x/          FedRAMP 20x KSI-tagged rules (current target)
@@ -80,7 +85,8 @@ docs/
   logging.md            What's logged today vs. gaps (KSI-MLA-LET)
 SECURITY.md             Draft vulnerability disclosure policy (KSI-PIY-RVD prerequisite)
 .github/
-  workflows/ci.yml      Runs pytest, opa test, dataset validation on every push/PR
+  workflows/ci.yml      Runs pytest, opa test, dataset validation, KSI tracker drift
+                        check on every push/PR; uploads a ksi-evidence report
   dependabot.yml        Automated dependency updates (KSI-SCR-MIT/MON)
 pyproject.toml          Project + runtime deps (Flask) + dev dep group (pytest, compliance-trestle, pyyaml, jsonschema)
 uv.lock                 Locked, resolved dependency tree (committed — like package-lock.json)
@@ -134,6 +140,13 @@ uv run python compliance-20x/tools/ksi.py show KSI-IAM-APM
 uv run python compliance-20x/tools/ksi.py tracker-status
 ```
 
+## KSI tracker drift check and evidence report
+
+```sh
+uv run python compliance-20x/tools/evidence.py drift
+uv run python compliance-20x/tools/evidence.py report --result pytest=success --result dataset-validate=success --result opa-test=success
+```
+
 ## Browsing the FedRAMP 20x FRR (process rule) dataset
 
 ```sh
@@ -183,6 +196,11 @@ uv run python compliance-20x/tools/frr.py tracker-status
       they still need real infrastructure, an incident process, or an
       actual Certification/agency relationship to be true — but the
       ambiguity of "which class applies" is gone.
+- [x] KSI evidence in CI (`docs/specs/ksi-evidence-ci.md`): `evidence.py
+      drift` gates tracker/policy consistency on every push/PR, and every
+      run (pass or fail) publishes a per-KSI evidence report as a
+      `ksi-evidence` artifact plus a job-summary table. Report only — the
+      tracker is never edited by CI.
 - [ ] Connect the Rego policies here with the target application's existing
       OPA deployment mentioned by the repo owner
 - [ ] Rev5 track (lower priority): author a Trestle component definition and

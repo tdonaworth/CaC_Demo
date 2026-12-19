@@ -4,6 +4,10 @@
 #
 # status: not_started | in_progress | implemented
 # policy: path to the Rego file enforcing this indicator, if any
+# checks: optional list of CI check IDs whose outcome is evidence for this
+#         indicator: pytest | dataset-validate | opa-test (defined in
+#         tools/evidence.py). Each CI run reports them per KSI; CI never edits
+#         this file. An implemented indicator must list at least one.
 # evidence: short notes on what demonstrates this indicator is met
 #
 # Regenerate the not_started skeleton (preserving hand-edited entries is your
@@ -23,6 +27,7 @@ KSI-CMT-LMC:
   name: Logging Changes
   status: implemented
   policy: null
+  checks: [pytest, dataset-validate, opa-test]
   evidence:
   - Git commit/PR history is the log of source changes
   - ".github/workflows/ci.yml run history logs every check on every change — confirmed live,\
@@ -52,6 +57,7 @@ KSI-CMT-VTD:
   name: Validating Throughout Deployment
   status: implemented
   policy: null
+  checks: [pytest, dataset-validate, opa-test]
   evidence:
   - .github/workflows/ci.yml runs pytest, opa test, and the 20x dataset validator on every push/PR
   - "Confirmed running green on main: github.com/tdonaworth/CaC_Demo/actions/runs/35305208919 (2026-09-18)"
@@ -133,6 +139,7 @@ KSI-IAM-APM:
   name: Adopting Passwordless Methods
   status: in_progress
   policy: policy/fedramp_20x/app_config.rego
+  checks: [opa-test]
   evidence:
   - Rego deny rule denies MFA disabled in non-dev environments
   notes: ''
@@ -141,6 +148,7 @@ KSI-IAM-ELP:
   name: Ensuring Least Privilege
   status: in_progress
   policy: policy/fedramp_20x/app_config.rego
+  checks: [opa-test]
   evidence:
   - Rego deny rule bounds session_timeout_minutes to <= 30
   notes: ''
@@ -212,6 +220,7 @@ KSI-MLA-LET:
   name: Logging Event Types
   status: in_progress
   policy: null
+  checks: [pytest]
   evidence:
   - app/app.py after_request hook logs method/path/status/remote_addr for every request
   - docs/logging.md maintains the list of what is and isn't logged yet
@@ -230,6 +239,7 @@ KSI-MLA-RVL:
   name: Reviewing Logs
   status: in_progress
   policy: policy/fedramp_20x/app_config.rego
+  checks: [opa-test]
   evidence:
   - Rego deny rule denies audit logging disabled in non-dev environments
   notes: ''
@@ -380,6 +390,7 @@ KSI-SVC-SIN:
   name: Securing Information
   status: in_progress
   policy: policy/fedramp_20x/app_config.rego
+  checks: [opa-test]
   evidence:
   - Rego deny rule denies missing TLS in non-dev environments
   notes: ''
