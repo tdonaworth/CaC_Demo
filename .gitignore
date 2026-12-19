@@ -17,5 +17,3 @@ compliance/catalogs/fedramp-moderate-resolved/
 
 # Env
 .env
-.claude/settings.local.json
-CLAUDE.local.md
