@@ -73,8 +73,8 @@ app/                    Placeholder Flask web app
   templates/            Jinja templates
   static/               CSS
 tests/
-  test_app.py           Basic Flask tests, incl. audit-log test
-  test_evidence.py      Tests for compliance-20x/tools/evidence.py
+  test_app.py           Basic Flask tests, incl. audit-log test (CI check id: app-tests)
+  test_evidence.py      Tests for compliance-20x/tools/evidence.py (CI check id: tooling-tests)
 policy/                 OPA/Rego enforcement policies (see policy/README.md)
   fedramp_rev5/         Rev5/NIST 800-53 control-tagged rules (legacy)
   fedramp_20x/          FedRAMP 20x KSI-tagged rules (current target)
@@ -144,7 +144,7 @@ uv run python compliance-20x/tools/ksi.py tracker-status
 
 ```sh
 uv run python compliance-20x/tools/evidence.py drift
-uv run python compliance-20x/tools/evidence.py report --result pytest=success --result dataset-validate=success --result opa-test=success
+uv run python compliance-20x/tools/evidence.py report --result app-tests=success --result opa-test-20x=success  # see compliance-20x/README.md for all check IDs
 ```
 
 ## Browsing the FedRAMP 20x FRR (process rule) dataset

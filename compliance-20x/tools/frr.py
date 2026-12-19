@@ -17,13 +17,8 @@ Usage:
 """
 import json
 import sys
-from pathlib import Path
 
-import yaml
-
-ROOT = Path(__file__).resolve().parent.parent
-DATASET = ROOT / "data" / "fedramp-consolidated-rules.json"
-TRACKER = ROOT / "frr-tracker.yaml"
+import common
 
 # Categories frr-tracker.yaml actually covers today.
 TRACKED_CATEGORIES = {"VDR", "VER", "IEC", "CCM", "SCN"}
@@ -38,11 +33,11 @@ INCLUDED_SCOPES = {"all", "20x"}
 
 
 def load_dataset():
-    return json.loads(DATASET.read_text())["FRR"]
+    return common.load_dataset()["FRR"]
 
 
 def load_tracker():
-    return yaml.safe_load(TRACKER.read_text()) or {}
+    return common.load_tracker(common.FRR_TRACKER)
 
 
 def walk_rules(node, path=""):

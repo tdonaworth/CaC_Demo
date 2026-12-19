@@ -20,20 +20,27 @@ jobs:
       - name: Install Python dependencies
         run: uv sync
 
-      # Step ids below match the check IDs in compliance-20x/tools/evidence.py
-      # (KNOWN_CHECKS) and the `checks:` lists in ksi-tracker.yaml. Each check
-      # runs even if an earlier one failed (`!cancelled()`), so one failure
-      # doesn't show up as `skipped` for unrelated KSIs in the evidence report.
+      # Step ids below match KNOWN_CHECKS in compliance-20x/tools/evidence.py
+      # and the `checks:` lists in ksi-tracker.yaml. Each check is narrow, so an
+      # unrelated failure doesn't contradict a KSI, and each runs even if an
+      # earlier one failed (`!cancelled()`), so one failure doesn't show up as
+      # `skipped` for other KSIs in the evidence report.
       - name: Run app tests
-        id: pytest
-        run: uv run pytest
+        id: app-tests
+        run: uv run pytest tests/test_app.py
+
+      - name: Run compliance tooling tests
+        id: tooling-tests
+        if: ${{ !cancelled() }}
+        run: uv run pytest --ignore=tests/test_app.py
 
       - name: Validate FedRAMP 20x dataset against its schema
-        if: ${{ !cancelled() }}
         id: dataset-validate
+        if: ${{ !cancelled() }}
         run: uv run python compliance-20x/tools/validate_dataset.py
 
       - name: Check KSI tracker matches the 20x policies
+        id: tracker-drift
         if: ${{ !cancelled() }}
         run: uv run python compliance-20x/tools/evidence.py drift
 
@@ -44,20 +51,29 @@ jobs:
           chmod +x opa
           sudo mv opa /usr/local/bin/opa
 
-      - name: Run policy tests
+      - name: Run 20x policy tests
+        id: opa-test-20x
         if: ${{ !cancelled() }}
-        id: opa-test
-        run: opa test policy/ -v
+        run: opa test policy/fedramp_20x/ -v
 
-      # Runs whether or not the checks above passed, so a failing run still
-      # leaves per-KSI evidence. It never edits ksi-tracker.yaml.
+      - name: Run Rev5 policy tests
+        id: opa-test-rev5
+        if: ${{ !cancelled() }}
+        run: opa test policy/fedramp_rev5/ -v
+
+      # Runs whether or not the checks above passed (or the run was
+      # cancelled), so every run leaves per-KSI evidence. It never edits
+      # ksi-tracker.yaml.
       - name: Write KSI evidence report
         if: always()
         run: >-
           uv run python compliance-20x/tools/evidence.py report
-          --result pytest=${{ steps.pytest.outcome }}
+          --result app-tests=${{ steps.app-tests.outcome }}
+          --result tooling-tests=${{ steps.tooling-tests.outcome }}
           --result dataset-validate=${{ steps.dataset-validate.outcome }}
-          --result opa-test=${{ steps.opa-test.outcome }}
+          --result tracker-drift=${{ steps.tracker-drift.outcome }}
+          --result opa-test-20x=${{ steps.opa-test-20x.outcome }}
+          --result opa-test-rev5=${{ steps.opa-test-rev5.outcome }}
           --out ksi-evidence.json
           --summary "$GITHUB_STEP_SUMMARY"
 

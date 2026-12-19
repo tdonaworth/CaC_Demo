@@ -5,9 +5,9 @@ outcomes into per-KSI evidence.
 Usage:
     evidence.py drift
         Exit 1 and list every problem when the tracker and the policies
-        disagree. Exit 0 when they match.
+        disagree, or a tracker entry is malformed. Exit 0 when they match.
 
-    evidence.py report --result pytest=success --result opa-test=failure ...
+    evidence.py report --result app-tests=success --result opa-test-20x=failure ...
                        [--out ksi-evidence.json] [--summary summary.md]
         Write a per-KSI evidence report (JSON) and a Markdown table. A mapped
         check with no --result counts as skipped. Inside GitHub Actions the run
@@ -20,83 +20,167 @@ Options:
 import argparse
 import json
 import os
+import posixpath
 import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-import yaml
+import common
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-TRACKER = Path("compliance-20x") / "ksi-tracker.yaml"
-DATASET = Path("compliance-20x") / "data" / "fedramp-consolidated-rules.json"
 POLICY_DIR = Path("policy") / "fedramp_20x"
 
-# Check IDs a tracker `checks:` list may name. Each one is a step in
-# .github/workflows/ci.yml whose outcome is passed to `report --result`.
-KNOWN_CHECKS = ("pytest", "dataset-validate", "opa-test")
-OUTCOMES = ("success", "failure", "skipped")
+# Check IDs a tracker `checks:` list may name. Each one is the `id:` of a step
+# in .github/workflows/ci.yml whose outcome is passed to `report --result`.
+KNOWN_CHECKS = (
+    "app-tests",         # pytest tests/test_app.py
+    "tooling-tests",     # the rest of pytest (compliance tooling)
+    "dataset-validate",  # validate_dataset.py
+    "tracker-drift",     # evidence.py drift
+    "opa-test-20x",      # opa test policy/fedramp_20x/
+    "opa-test-rev5",     # opa test policy/fedramp_rev5/
+)
+# GitHub's steps.<id>.outcome values. `cancelled` happens when a run is
+# cancelled or times out; it still has to produce a report.
+OUTCOMES = ("success", "failure", "skipped", "cancelled")
+STATUSES = ("not_started", "in_progress", "implemented")
 ACTIVE_STATUSES = ("in_progress", "implemented")
 
-# `#   ksi: KSI-SVC-SIN (Securing Information)` inside a METADATA block.
-KSI_TAG = re.compile(r"^\s*#\s*ksi:\s*(KSI-[A-Z]+-[A-Z]+)\b", re.MULTILINE)
-
-
-def load_tracker(root):
-    return yaml.safe_load((root / TRACKER).read_text()) or {}
+METADATA_START = re.compile(r"^\s*#\s*METADATA\s*$")
+KSI_LINE = re.compile(r"^\s*#\s*ksi:\s*(KSI-[A-Z]+-[A-Z]+)\b")
+NOT_A_RULE = re.compile(r"^\s*(package|import)\b")
 
 
 def ksi_tags(path):
-    return set(KSI_TAG.findall(path.read_text()))
+    """KSI IDs tagged in METADATA blocks that sit directly on a rule.
+
+    A block is the run of comment lines after `# METADATA`. It only counts if
+    the very next line is code (a rule), so a block left behind by a deleted
+    or commented-out rule, or one followed by a blank line, is ignored.
+    """
+    lines = path.read_text().splitlines()
+    tags = set()
+    i = 0
+    while i < len(lines):
+        if not METADATA_START.match(lines[i]):
+            i += 1
+            continue
+        j = i + 1
+        while (
+            j < len(lines)
+            and lines[j].lstrip().startswith("#")
+            and not METADATA_START.match(lines[j])
+        ):
+            j += 1
+        attached = (
+            j < len(lines)
+            and lines[j].strip()
+            and not lines[j].lstrip().startswith("#")
+            and not NOT_A_RULE.match(lines[j])
+        )
+        if attached:
+            for line in lines[i + 1 : j]:
+                m = KSI_LINE.match(line)
+                if m:
+                    tags.add(m.group(1))
+        i = j
+    return tags
 
 
 def policy_files(root):
-    """Non-test .rego files under policy/fedramp_20x/, as repo-relative paths."""
+    """Non-test .rego files anywhere under policy/fedramp_20x/, repo-relative."""
     return sorted(
         p.relative_to(root).as_posix()
-        for p in (root / POLICY_DIR).glob("*.rego")
+        for p in (root / POLICY_DIR).rglob("*.rego")
         if not p.name.endswith("_test.rego")
     )
 
 
+def norm(path):
+    return posixpath.normpath(path)
+
+
+def entry_policies(entry):
+    """`policy:` as a list of normalized paths, or None if malformed."""
+    policy = entry.get("policy")
+    if policy is None:
+        return []
+    if isinstance(policy, str):
+        return [norm(policy)]
+    if isinstance(policy, list) and all(isinstance(p, str) for p in policy):
+        return [norm(p) for p in policy]
+    return None
+
+
+def entry_checks(entry):
+    """`checks:` as a list of strings, or None if malformed."""
+    checks = entry.get("checks")
+    if checks is None:
+        return []
+    if isinstance(checks, list) and all(isinstance(c, str) for c in checks):
+        return checks
+    return None
+
+
 def find_drift(root):
-    tracker = load_tracker(root)
+    tracker = common.load_tracker(common.KSI_TRACKER, root)
     problems = []
+    policies = {}  # ksi -> [normalized paths], for well-formed entries
 
     for ksi, entry in sorted(tracker.items()):
-        policy = (entry or {}).get("policy")
-        if not policy:
+        if not isinstance(entry, dict):
+            problems.append(f"{ksi}: entry is not a mapping (got {entry!r})")
             continue
-        path = root / policy
-        if not path.is_file():
-            problems.append(f"{ksi}: policy file {policy} does not exist")
-        elif ksi not in ksi_tags(path):
+
+        status = entry.get("status")
+        if status not in STATUSES:
             problems.append(
-                f"{ksi}: policy file {policy} has no METADATA `ksi: {ksi}` tag"
+                f"{ksi}: status {status!r} is not one of {', '.join(STATUSES)}"
             )
 
-    for rel in policy_files(root):
-        for ksi in sorted(ksi_tags(root / rel)):
-            entry = tracker.get(ksi) or {}
-            if ksi not in tracker:
-                problems.append(f"{ksi}: tagged in {rel} but missing from the tracker")
-            elif entry.get("policy") != rel:
+        paths = entry_policies(entry)
+        if paths is None:
+            problems.append(
+                f"{ksi}: policy: must be a path or a list of paths "
+                f"(got {entry.get('policy')!r})"
+            )
+            paths = []
+        policies[ksi] = paths
+        for policy in paths:
+            path = root / policy
+            if not path.is_file():
+                problems.append(f"{ksi}: policy file {policy} does not exist")
+            elif ksi not in ksi_tags(path):
                 problems.append(
-                    f"{ksi}: tagged in {rel} but the tracker's policy: is "
-                    f"{entry.get('policy')!r}"
+                    f"{ksi}: policy file {policy} has no METADATA `ksi: {ksi}` "
+                    "tag on a rule"
                 )
 
-    for ksi, entry in sorted(tracker.items()):
-        entry = entry or {}
-        checks = entry.get("checks") or []
+        checks = entry_checks(entry)
+        if checks is None:
+            problems.append(
+                f"{ksi}: checks: must be a list of check IDs "
+                f"(got {entry.get('checks')!r})"
+            )
+            continue
         for check in checks:
             if check not in KNOWN_CHECKS:
                 problems.append(
                     f"{ksi}: unknown check ID {check!r} in checks: "
                     f"(known: {', '.join(KNOWN_CHECKS)})"
                 )
-        if entry.get("status") == "implemented" and not checks:
+        if status == "implemented" and not checks:
             problems.append(f"{ksi}: status is implemented but checks: is empty")
+
+    for rel in policy_files(root):
+        for ksi in sorted(ksi_tags(root / rel)):
+            if ksi not in tracker:
+                problems.append(f"{ksi}: tagged in {rel} but missing from the tracker")
+            elif ksi in policies and rel not in policies[ksi]:
+                problems.append(
+                    f"{ksi}: tagged in {rel} but the tracker's policy: does not "
+                    f"name it (has {policies[ksi] or None})"
+                )
 
     return problems
 
@@ -106,20 +190,17 @@ def verdict(status, outcomes):
         return "unchecked"
     if all(o == "success" for o in outcomes.values()):
         return "supported"
-    if status in ACTIVE_STATUSES:
-        return "contradicted"
     if status == "not_started":
         return "failing"
-    # Unknown status with a failed check: still not supported.
+    # in_progress / implemented (or a malformed status drift already flags).
     return "contradicted"
 
 
 def build_report(root, results, env=os.environ):
-    tracker = load_tracker(root)
-    dataset = json.loads((root / DATASET).read_text())
-    in_actions = env.get("GITHUB_ACTIONS") == "true"
+    tracker = common.load_tracker(common.KSI_TRACKER, root)
+    dataset = common.load_dataset(root)
     run_url = sha = None
-    if in_actions:
+    if env.get("GITHUB_ACTIONS") == "true":
         sha = env.get("GITHUB_SHA")
         run_url = (
             f"{env.get('GITHUB_SERVER_URL', 'https://github.com')}/"
@@ -128,9 +209,11 @@ def build_report(root, results, env=os.environ):
 
     ksis = {}
     for ksi, entry in sorted(tracker.items()):
-        entry = entry or {}
+        # Malformed entries are reported by `drift`; here they just get no checks.
+        entry = entry if isinstance(entry, dict) else {}
         status = entry.get("status")
-        outcomes = {c: results.get(c, "skipped") for c in entry.get("checks") or []}
+        checks = entry_checks(entry) or []
+        outcomes = {c: results.get(c, "skipped") for c in checks}
         ksis[ksi] = {
             "name": entry.get("name"),
             "status": status,
@@ -143,18 +226,28 @@ def build_report(root, results, env=os.environ):
         "run_url": run_url,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "dataset_version": dataset.get("info", {}).get("version"),
-        "check_results": dict(results),
+        "check_results": {c: results.get(c, "skipped") for c in KNOWN_CHECKS},
         "ksis": ksis,
     }
 
 
 def render_summary(report):
-    lines = [
-        "## KSI evidence",
-        "",
+    lines = ["## KSI evidence", ""]
+    drift = report["check_results"].get("tracker-drift")
+    if drift != "success":
+        lines += [
+            f"> **Warning:** `tracker-drift` was `{drift}`. The tracker and the "
+            "20x policies may disagree, so the KSI-to-check mapping below may "
+            "be wrong.",
+            "",
+        ]
+    lines += [
         f"Commit: `{report['commit_sha'] or 'null'}` · Dataset: `{report['dataset_version']}`"
         f" · Generated: {report['generated_at']}",
         f"Run: {report['run_url'] or 'null'}",
+        "",
+        "Checks: "
+        + ", ".join(f"{c}: {o}" for c, o in report["check_results"].items()),
         "",
         "| KSI | Status | Checks | Verdict |",
         "|---|---|---|---|",
@@ -219,7 +312,7 @@ def cmd_drift(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--root", type=Path, default=common.REPO_ROOT)
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("drift")
     rep = sub.add_parser("report")

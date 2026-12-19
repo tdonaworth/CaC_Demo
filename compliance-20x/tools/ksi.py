@@ -12,21 +12,16 @@ Usage:
 """
 import json
 import sys
-from pathlib import Path
 
-import yaml
-
-ROOT = Path(__file__).resolve().parent.parent
-DATASET = ROOT / "data" / "fedramp-consolidated-rules.json"
-TRACKER = ROOT / "ksi-tracker.yaml"
+import common
 
 
 def load_dataset():
-    return json.loads(DATASET.read_text())
+    return common.load_dataset()
 
 
 def load_tracker():
-    return yaml.safe_load(TRACKER.read_text()) or {}
+    return common.load_tracker(common.KSI_TRACKER)
 
 
 def cmd_themes():
